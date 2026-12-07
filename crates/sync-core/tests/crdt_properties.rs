@@ -296,3 +296,155 @@ fn sqlite_wal_store_persists_hydrates_and_compacts() {
     let _ = std::fs::remove_file(format!("{}-wal", db_path.display()));
     let _ = std::fs::remove_file(format!("{}-shm", db_path.display()));
 }
+
+#[test]
+fn hlc_clock_all_receive_branches_and_validation() {
+    assert!(matches!(
+        HlcClock::new("   "),
+        Err(SyncError::InvalidArgument(_))
+    ));
+
+    let mut clock = HlcClock::new("node-x").unwrap();
+    assert_eq!(clock.node_id(), "node-x");
+
+    let t1 = clock.tick(1_000).unwrap();
+    assert_eq!(t1.physical_ms, 1_000);
+    assert_eq!(t1.logical, 0);
+
+    // max_phys == self.last_physical_ms == remote.physical_ms
+    let remote_same = HlcTimestamp::new(1_000, 5, "node-y");
+    let t2 = clock.receive(&remote_same, 900).unwrap();
+    assert_eq!(t2.physical_ms, 1_000);
+    assert_eq!(t2.logical, 6);
+
+    // max_phys == self.last_physical_ms > remote.physical_ms
+    let remote_old = HlcTimestamp::new(500, 2, "node-y");
+    let t3 = clock.receive(&remote_old, 950).unwrap();
+    assert_eq!(t3.physical_ms, 1_000);
+    assert_eq!(t3.logical, 7);
+
+    // max_phys == now_ms > both
+    let t4 = clock.receive(&remote_old, 2_000).unwrap();
+    assert_eq!(t4.physical_ms, 2_000);
+    assert_eq!(t4.logical, 0);
+
+    // ClockOverflow when remote logical is u32::MAX
+    let remote_max = HlcTimestamp::new(3_000, u32::MAX, "node-z");
+    assert!(matches!(
+        clock.receive(&remote_max, 2_500),
+        Err(SyncError::ClockOverflow)
+    ));
+}
+
+#[test]
+fn crdt_accessors_tombstones_and_delta_ops() {
+    let ts1 = HlcTimestamp::new(100, 0, "a");
+    let ts2 = HlcTimestamp::new(101, 0, "a");
+
+    // Tie-breaker with equal timestamps and distinct values
+    let r1 = LwwRegister::new(json!("alpha"), ts1.clone());
+    let r2 = LwwRegister::new(json!("zebra"), ts1.clone());
+    assert_eq!(r1.merged(&r2).value, json!("zebra"));
+    assert_eq!(r2.merged(&r1).value, json!("zebra"));
+
+    let mut map = LwwMap::new();
+    map.set("k1", json!(1), ts1.clone());
+    map.delete("k1", ts2.clone());
+    map.delete("k2", ts1.clone());
+    map.set("k3", json!("live"), ts1.clone());
+    assert_eq!(map.get("k1"), None);
+    assert_eq!(map.get("k3"), Some(&json!("live")));
+    assert_eq!(map.active_entries().len(), 1);
+    assert_eq!(map.raw_entries().len(), 3);
+
+    let mut set = OrSet::new();
+    set.add("x", "a:1:0");
+    set.add("y", "a:2:0");
+    assert_eq!(set.elements(), vec!["x".to_string(), "y".to_string()]);
+    assert!(set.remove("missing").is_empty());
+    set.apply_removed_tags(["a:1:0".to_string()]);
+    assert_eq!(set.elements(), vec!["y".to_string()]);
+
+    // Delta batch MapDelete and SetRemove + doc_id mismatch
+    let mut doc = SyncDocument::new("doc-1");
+    doc.map.set("k", json!("v"), ts1.clone());
+    doc.set_mut("s").add("item", "a:100:0");
+
+    let batch = SyncDeltaBatch::new(
+        "b-del",
+        "a",
+        "doc-1",
+        vec![
+            SyncOp::MapDelete {
+                key: "k".into(),
+                timestamp: ts2.clone(),
+            },
+            SyncOp::SetRemove {
+                set_name: "s".into(),
+                element: "item".into(),
+                removed_tags: BTreeSet::from(["a:100:0".to_string()]),
+                timestamp: ts2,
+            },
+        ],
+    )
+    .unwrap();
+    batch.apply_to(&mut doc).unwrap();
+    assert_eq!(doc.map.get("k"), None);
+    assert!(!doc.sets.get("s").unwrap().contains("item"));
+
+    let mut other_doc = SyncDocument::new("doc-other");
+    assert!(matches!(
+        batch.apply_to(&mut other_doc),
+        Err(SyncError::DocumentIdMismatch { .. })
+    ));
+}
+
+#[test]
+fn snapshot_and_in_memory_store_error_paths() {
+    let doc = SyncDocument::new("doc-snap");
+    let raw = export_vault_snapshot(&doc, 5_000).unwrap();
+
+    // Unsupported version
+    let mut v_val: Value = serde_json::from_str(&raw).unwrap();
+    v_val["format_version"] = json!(99);
+    assert!(matches!(
+        import_vault_snapshot(&v_val.to_string()),
+        Err(SyncError::UnsupportedFormatVersion(99))
+    ));
+
+    // Document ID mismatch
+    let mut id_val: Value = serde_json::from_str(&raw).unwrap();
+    id_val["doc_id"] = json!("wrong-id");
+    assert!(matches!(
+        import_vault_snapshot(&id_val.to_string()),
+        Err(SyncError::DocumentIdMismatch { .. })
+    ));
+
+    // Envelope checksum mismatch with valid state_digest
+    let mut cs_val: Value = serde_json::from_str(&raw).unwrap();
+    cs_val["checksum_sha256"] = json!("0000");
+    assert!(matches!(
+        import_vault_snapshot(&cs_val.to_string()),
+        Err(SyncError::ChecksumMismatch { .. })
+    ));
+
+    // In-memory store missing doc & timestamp overflow bounds
+    let mut mem = SqliteSyncStore::open_in_memory().unwrap();
+    assert!(mem.load_snapshot("nope").unwrap().is_none());
+    let empty_hydrated = mem.hydrate_document("nope").unwrap();
+    assert_eq!(empty_hydrated.doc_id, "nope");
+
+    assert!(matches!(
+        mem.save_snapshot(&doc, u64::MAX),
+        Err(SyncError::InvalidArgument(_))
+    ));
+    assert!(matches!(
+        mem.compact_document("nope", u64::MAX),
+        Err(SyncError::InvalidArgument(_))
+    ));
+    let batch = SyncDeltaBatch::new("b-mem", "n", "nope", vec![]).unwrap();
+    assert!(matches!(
+        mem.append_delta_batch(&batch, u64::MAX),
+        Err(SyncError::InvalidArgument(_))
+    ));
+}
