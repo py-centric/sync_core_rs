@@ -1,0 +1,12 @@
+{
+  "name": "sync-core-rs",
+  "version": "0.1.0",
+  "description": "Pure FOSS polyglot offline-first CRDT and local-first sync engine (TypeScript / Bun bindings)",
+  "license": "Apache-2.0 OR MIT",
+  "type": "module",
+  "main": "src/index.ts",
+  "types": "src/index.ts",
+  "scripts": {
+    "test": "bun test"
+  }
+}

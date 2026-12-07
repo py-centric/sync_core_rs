@@ -1,0 +1,15 @@
+[project]
+name = "sync_core_rs"
+version = "0.1.0"
+description = "Pure FOSS polyglot offline-first CRDT and local-first sync engine"
+layer = "L1"
+engagement_tier = "internal"
+license_posture = "osi-permissive"
+spdx_license = "Apache-2.0 OR MIT"
+
+[surfaces]
+cli = "none"
+tui = "none"
+ui = "none"
+mcp = "none"
+library = ["rust", "c-abi", "typescript", "python", "flutter-dart", "kotlin"]

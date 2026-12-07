@@ -1,0 +1,10 @@
+name: sync_core_rs
+description: Pure FOSS offline-first CRDT and local-first sync engine for Dart and Flutter (dart:ffi + pure-Dart fallback).
+version: 0.1.0
+repository: https://github.com/pycentric/sync-core-rs
+
+environment:
+  sdk: ">=3.4.0 <4.0.0"
+
+dev_dependencies:
+  test: ^1.25.0

@@ -1,0 +1,16 @@
+[package]
+name = "sync-core-ffi"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "C-ABI bindings (cdylib + staticlib) for sync-core"
+
+[lib]
+name = "sync_core_ffi"
+crate-type = ["cdylib", "staticlib", "rlib"]
+
+[dependencies]
+sync-core = { path = "../sync-core" }
+serde = { workspace = true }
+serde_json = { workspace = true }
