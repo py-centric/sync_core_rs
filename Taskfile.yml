@@ -1,0 +1,49 @@
+version: '3'
+
+tasks:
+  default:
+    desc: List available tasks
+    cmds:
+      - task --list
+
+  fmt:
+    desc: Format Rust workspace
+    cmds:
+      - cargo fmt --all
+
+  lint:
+    desc: Run rustfmt check and clippy with -D warnings
+    cmds:
+      - cargo fmt --all -- --check
+      - cargo clippy --workspace --all-targets -- -D warnings
+
+  test:
+    desc: Run full Rust workspace tests including AC use-case scenarios
+    cmds:
+      - cargo test --workspace
+
+  test:fast:
+    desc: Run fast core crate tests
+    cmds:
+      - cargo test -p sync-core
+
+  audit:
+    desc: Enforce zero Unicode em-dashes and en-dashes
+    cmds:
+      - |
+        python3 - <<'EOF'
+        import pathlib, sys
+        exts = {'.md', '.py', '.rs', '.ts', '.tsx', '.toml', '.yaml', '.yml', '.json'}
+        skip = {'target', 'node_modules', '.git', 'dist', '.venv'}
+        bad = []
+        for p in pathlib.Path('.').rglob('*'):
+            if any(x in p.parts for x in skip) or not p.is_file() or p.suffix not in exts:
+                continue
+            txt = p.read_text(encoding='utf-8', errors='ignore')
+            if chr(0x2014) in txt or chr(0x2013) in txt:
+                bad.append(str(p))
+        if bad:
+            print('Dash violations:', bad)
+            sys.exit(1)
+        print('0 dash violations')
+        EOF

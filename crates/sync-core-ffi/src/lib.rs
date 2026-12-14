@@ -37,8 +37,8 @@ fn json_to_c_char(val: Value) -> *mut c_char {
     match CString::new(serialized) {
         Ok(c) => c.into_raw(),
         Err(_) => {
-            let fallback = CString::new("{\"ok\":false,\"error\":\"interior nul byte\"}")
-                .unwrap_or_default();
+            let fallback =
+                CString::new("{\"ok\":false,\"error\":\"interior nul byte\"}").unwrap_or_default();
             fallback.into_raw()
         }
     }

@@ -76,7 +76,11 @@ impl HlcClock {
 
     /// Returns the most recently observed or generated timestamp.
     pub fn current(&self) -> HlcTimestamp {
-        HlcTimestamp::new(self.last_physical_ms, self.last_logical, self.node_id.clone())
+        HlcTimestamp::new(
+            self.last_physical_ms,
+            self.last_logical,
+            self.node_id.clone(),
+        )
     }
 
     /// Advances the local clock for a local write event using wall time `now_ms`.

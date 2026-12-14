@@ -16,8 +16,9 @@ fn arb_node_id() -> impl Strategy<Value = String> {
 }
 
 fn arb_hlc() -> impl Strategy<Value = HlcTimestamp> {
-    (0u64..10_000, 0u32..32, arb_node_id())
-        .prop_map(|(physical_ms, logical, node_id)| HlcTimestamp::new(physical_ms, logical, node_id))
+    (0u64..10_000, 0u32..32, arb_node_id()).prop_map(|(physical_ms, logical, node_id)| {
+        HlcTimestamp::new(physical_ms, logical, node_id)
+    })
 }
 
 fn arb_json_value() -> impl Strategy<Value = Value> {
@@ -217,7 +218,11 @@ fn delta_batch_apply_is_idempotent_and_detects_tampering() {
     let digest_twice = doc.state_digest().unwrap();
     assert_eq!(digest_once, digest_twice);
     assert_eq!(doc.map.get("title"), Some(&json!("Offline Field Report")));
-    assert!(doc.sets.get("labels").unwrap().contains("load-shedding-safe"));
+    assert!(doc
+        .sets
+        .get("labels")
+        .unwrap()
+        .contains("load-shedding-safe"));
 
     // Tampered batch rejected
     let mut tampered = batch.clone();

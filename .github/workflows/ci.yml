@@ -1,0 +1,21 @@
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  rust:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy, rustfmt
+      - run: cargo fmt --all -- --check
+      - run: cargo clippy --workspace --all-targets -- -D warnings
+      - run: cargo test --workspace
+      - name: Zero-dash typography gate
+        run: |
+          python3 -c "import pathlib,sys; bad=[str(p) for p in pathlib.Path('.').rglob('*') if p.is_file() and p.suffix in {'.md','.rs','.toml','.yml'} and 'target' not in p.parts and (chr(0x2014) in p.read_text(errors='ignore') or chr(0x2013) in p.read_text(errors='ignore'))]; assert not bad, bad; print('0 dash violations')"
